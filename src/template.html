@@ -68,6 +68,14 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
 .stats div{font-size:30px}
 .stats small{display:block;font:500 13px "Noto Sans KR",sans-serif;opacity:.7}
 .note{font-size:13px;opacity:.6}
+#diff{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.dbtn{all:unset;box-sizing:border-box;min-width:88px;min-height:44px;padding:10px 16px;text-align:center;border:1px solid rgba(159,208,224,.35);border-radius:6px;cursor:pointer;font:800 15px "Noto Sans KR",sans-serif;color:var(--bone);background:rgba(20,32,36,.7)}
+.dbtn:hover{border-color:var(--moon)}
+.dbtn:focus-visible{outline:3px solid var(--moon);outline-offset:2px}
+.dbtn.cur{background:var(--moon);color:#06222e;border-color:var(--moon)}
+.dbtn[data-k=nightmare].cur{background:var(--blood);border-color:var(--blood);color:#fff}
+button.sub{background:transparent;color:var(--bone);box-shadow:none;border:1px solid rgba(241,234,216,.4);font-size:16px;padding:12px 24px;margin-left:8px}
+button.sub:hover{background:rgba(255,255,255,.08)}
 #shop .box{max-width:880px;width:100%}
 #shophead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 #shophead h2{margin:0}
@@ -111,6 +119,8 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
     <b>Esc</b><span>일시정지</span>
     <b>상점</b><span>웨이브 클리어 후 자동으로 열림</span>
   </div>
+  <div id="diff" role="group" aria-label="난이도"></div>
+  <p class="note" id="diffdesc"></p>
   <button id="start">게임 시작</button>
   <p class="note" id="best"></p>
   <p class="note">데스크톱 + 마우스 전용. 머리를 맞히면 2배 피해.</p>
@@ -133,6 +143,7 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
   <p id="endp"></p>
   <div class="stats" id="ends"></div>
   <button id="again">다시 하기</button>
+  <button id="menuback" class="sub">난이도 변경</button>
 </div></div>
 
 <script>/*__GAME__*/</script>

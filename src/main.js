@@ -351,6 +351,17 @@ camera.add(muzzleLight); muzzleLight.position.set(0.25, -0.15, -0.9);
 // ---------------------------------------------------------------------
 //  좀비
 // ---------------------------------------------------------------------
+// 난이도: hp/dmg/speed=좀비 배율, count=마릿수, money=돈, heal=클리어 회복, drop=구급상자 확률 배율, score=점수 배율
+const DIFFS = {
+  easy: { name: '쉬움', desc: '좀비가 약하고 느리다. 처음이라면 여기서.', hp: 0.7, dmg: 0.6, speed: 0.9, count: 0.8, money: 1.3, heal: 50, drop: 1.5, score: 0.6 },
+  normal: { name: '보통', desc: '기본 밸런스.', hp: 1, dmg: 1, speed: 1, count: 1, money: 1, heal: 30, drop: 1, score: 1 },
+  hard: { name: '어려움', desc: '더 많고, 더 단단하고, 더 아프다.', hp: 1.3, dmg: 1.4, speed: 1.08, count: 1.25, money: 0.85, heal: 15, drop: 0.7, score: 1.5 },
+  nightmare: { name: '악몽', desc: '클리어 회복 없음. 구급상자 드롭 거의 없음.', hp: 1.6, dmg: 1.8, speed: 1.16, count: 1.5, money: 0.75, heal: 0, drop: 0.3, score: 2.2 },
+};
+let diffKey = 'normal';
+try { const d = localStorage.getItem('lastnight-diff'); if (DIFFS[d]) diffKey = d; } catch {}
+const D = () => DIFFS[diffKey];
+
 const TYPES = {
   walker: { hp: 70, speed: 2.1, dmg: 10, scale: 1, skin: 0x6f8f5a, cloth: 0x3d4a5c, pants: 0x2b2b30, eye: 0xff3a1a, score: 100, pitch: 1 },
   runner: { hp: 40, speed: 4.6, dmg: 7, scale: 0.9, skin: 0x9b8f6a, cloth: 0x7a2020, pants: 0x3b2d22, eye: 0xffd21a, score: 150, pitch: 1.4 },
@@ -392,12 +403,12 @@ function makeZombie(type, wave) {
   armL.rotation.x = armR.rotation.x = -1.35;
 
   g.scale.setScalar(T.scale * rand(0.95, 1.05));
-  const hpMul = 1 + (wave - 1) * 0.09;
+  const hpMul = (1 + (wave - 1) * 0.09) * D().hp;
   const z = {
     type, T, g, legL, legR, armL, armR, headP,
     mats: [skin, cloth, pants],
     hp: T.hp * hpMul, maxHp: T.hp * hpMul,
-    speed: T.speed * (1 + (wave - 1) * 0.025) * rand(0.9, 1.1),
+    speed: T.speed * (1 + (wave - 1) * 0.025) * D().speed * rand(0.9, 1.1),
     r: 0.38 * T.scale,
     phase: Math.random() * 10,
     attackCd: 0.6, attackAnim: 0,
@@ -523,7 +534,7 @@ function resetGame() {
 
 function waveList(n) {
   const list = [];
-  const add = (t, c) => { for (let i = 0; i < c; i++) list.push(t); };
+  const add = (t, c) => { c = Math.round(c * D().count); for (let i = 0; i < c; i++) list.push(t); };
   add('walker', 5 + n * 3);
   if (n >= 2) add('runner', Math.round((n - 1) * 2.2));
   if (n >= 4) add('brute', n - 3);
@@ -552,11 +563,11 @@ function endWave() {
   game.phase = 'break';
   game.breakT = Infinity;
   game.shopT = 2.2;
-  const heal = Math.min(30, player.maxHp - player.hp);
+  const heal = Math.min(D().heal, player.maxHp - player.hp);
   player.hp += heal;
-  const bonus = 60 + 40 * game.wave;
+  const bonus = Math.round((60 + 40 * game.wave) * D().money);
   game.money += bonus;
-  game.score += 250 * game.wave;
+  game.score += Math.round(250 * game.wave * D().score);
   banner('웨이브 클리어', `체력 +${heal} · 보너스 $${bonus}`);
   sfx.clear();
 }
@@ -572,10 +583,11 @@ function finish(won) {
   $('shop').classList.remove('on');
   game.shopOpen = false;
   let best = 0;
-  try { best = +localStorage.getItem('lastnight-best') || 0; if (game.score > best) localStorage.setItem('lastnight-best', game.score); } catch {}
+  const bk = 'lastnight-best-' + diffKey;
+  try { best = +localStorage.getItem(bk) || 0; if (game.score > best) localStorage.setItem(bk, game.score); } catch {}
   $('endt').textContent = won ? '생존' : '사망';
   $('endt').style.color = won ? 'var(--moon)' : 'var(--blood)';
-  $('endp').textContent = won ? '무덤의 군주가 쓰러졌다. 해가 뜬다.' : `WAVE ${game.wave}에서 쓰러졌다.`;
+  $('endp').textContent = (won ? '무덤의 군주가 쓰러졌다. 해가 뜬다.' : `WAVE ${game.wave}에서 쓰러졌다.`) + ` · 난이도 ${D().name}`;
   const acc = game.shots ? Math.round((game.hits / game.shots) * 100) : 0;
   $('ends').innerHTML = [
     [game.score, game.score > best ? '점수 (최고 기록!)' : '점수'],
@@ -631,9 +643,24 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 $('start').onclick = () => { initAudio(); $('menu').classList.remove('on'); resetGame(); game.state = 'play'; $('hud').classList.add('on'); lock(); };
+$('menuback').onclick = () => { $('end').classList.remove('on'); renderDiff(); $('menu').classList.add('on'); game.state = 'menu'; };
 $('again').onclick = () => { initAudio(); $('end').classList.remove('on'); resetGame(); game.state = 'play'; $('hud').classList.add('on'); lock(); };
 $('resume').onclick = () => { initAudio(); lock(); };
-try { const b = +localStorage.getItem('lastnight-best'); if (b) $('best').textContent = `최고 기록 ${b}점`; } catch {}
+function renderDiff() {
+  $('diff').innerHTML = Object.entries(DIFFS).map(([k, d]) =>
+    `<button class="dbtn${k === diffKey ? ' cur' : ''}" data-k="${k}" aria-pressed="${k === diffKey}">${d.name}</button>`).join('');
+  let b = 0;
+  try { b = +localStorage.getItem('lastnight-best-' + diffKey) || (diffKey === 'normal' ? +localStorage.getItem('lastnight-best') || 0 : 0); } catch {}
+  $('diffdesc').textContent = D().desc + ` 점수 ×${D().score}`;
+  $('best').textContent = b ? `${D().name} 최고 기록 ${b}점` : '';
+}
+$('diff').addEventListener('click', (e) => {
+  const b = e.target.closest('.dbtn'); if (!b) return;
+  diffKey = b.dataset.k;
+  try { localStorage.setItem('lastnight-diff', diffKey); } catch {}
+  renderDiff();
+});
+renderDiff();
 
 // ---------------------------------------------------------------------
 //  사격
@@ -729,8 +756,8 @@ function killZombie(z, head) {
   z.dead = true; z.deadT = 0;
   game.kills++;
   if (head) game.heads++;
-  game.score += Math.round(z.T.score * (head ? 1.5 : 1) * (1 + game.wave * 0.1));
-  game.money += Math.round((z.T.score / 10) * (head ? 1.5 : 1));
+  game.score += Math.round(z.T.score * (head ? 1.5 : 1) * (1 + game.wave * 0.1) * D().score);
+  game.money += Math.round((z.T.score / 10) * (head ? 1.5 : 1) * D().money);
   sfx.die();
   bleed(z.g.position.clone().setY(1.2 * z.T.scale), 20);
   if (z.type === 'boss') { $('boss').style.display = 'none'; dropPickup('health', z.g.position); }
@@ -738,7 +765,7 @@ function killZombie(z, head) {
   const ammoGuns = game.guns.filter((g) => g.owned && g.w.reserve !== Infinity);
   const ammoChance = z.type === 'brute' ? 0.7 : 0.2;
   if (ammoGuns.length && r < ammoChance) dropPickup('ammo', z.g.position);
-  else if (r < ammoChance + (z.type === 'brute' ? 0.3 : 0.07)) dropPickup('health', z.g.position);
+  else if (r < ammoChance + (z.type === 'brute' ? 0.3 : 0.07) * D().drop) dropPickup('health', z.g.position);
 }
 
 
@@ -964,7 +991,7 @@ function updateZombies(dt) {
     if (dist < reach && z.attackCd <= 0 && player.hp > 0) {
       z.attackCd = z.type === 'runner' ? 0.7 : 1.1;
       z.attackAnim = 0.35;
-      player.hp -= z.T.dmg * (1 - 0.12 * game.up.armor);
+      player.hp -= z.T.dmg * D().dmg * (1 - 0.12 * game.up.armor);
       player.shake = Math.min(1, player.shake + 0.5 + z.T.dmg / 50);
       vigT = 0.4; $('vig').style.opacity = 1;
       sfx.hurt();
