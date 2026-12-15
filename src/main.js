@@ -495,12 +495,13 @@ function dropPickup(type, pos) {
 // ---------------------------------------------------------------------
 //  플레이어 / 게임 상태
 // ---------------------------------------------------------------------
-const player = { pos: new THREE.Vector3(), vy: 0, onGround: true, hp: 100, yaw: 0, pitch: 0, vel: new THREE.Vector3(), bob: 0, kick: 0, shake: 0 };
+const player = { pos: new THREE.Vector3(), vy: 0, onGround: true, hp: 100, maxHp: 100, yaw: 0, pitch: 0, vel: new THREE.Vector3(), bob: 0, kick: 0, shake: 0 };
 const keys = {};
 let mouseDown = false;
 const game = {
   state: 'menu', paused: false,
-  wave: 0, phase: 'break', breakT: 0,
+  wave: 0, phase: 'break', breakT: 0, shopT: 0, shopOpen: false,
+  money: 0, up: { hp: 0, armor: 0, speed: 0 },
   queue: [], spawnT: 0,
   score: 0, kills: 0, heads: 0, shots: 0, hits: 0,
   weapon: 0, guns: [],
@@ -511,10 +512,10 @@ function resetGame() {
   for (const z of zombies) scene.remove(z.g);
   for (const p of pickups) scene.remove(p.g);
   zombies = []; pickups.length = 0;
-  Object.assign(player, { vy: 0, onGround: true, hp: 100, yaw: Math.PI, pitch: 0, kick: 0, shake: 0 });
+  Object.assign(player, { vy: 0, onGround: true, hp: 100, maxHp: 100, yaw: Math.PI, pitch: 0, kick: 0, shake: 0 });
   player.pos.set(0, 0, 0); player.vel.set(0, 0, 0);
-  Object.assign(game, { wave: 0, phase: 'break', breakT: 3, queue: [], spawnT: 0, score: 0, kills: 0, heads: 0, shots: 0, hits: 0, weapon: 0, time: 0 });
-  game.guns = WEAPONS.map((w) => ({ w, mag: w.mag, reserve: w.reserve, cd: 0, reload: 0, owned: w.unlock <= 1 }));
+  Object.assign(game, { wave: 0, phase: 'break', breakT: 3, queue: [], spawnT: 0, score: 0, kills: 0, heads: 0, shots: 0, hits: 0, weapon: 0, time: 0, money: 0, shopT: 0, shopOpen: false, up: { hp: 0, armor: 0, speed: 0 } });
+  game.guns = WEAPONS.map((w) => ({ w, mag: w.mag, reserve: w.reserve, cd: 0, reload: 0, lv: 0, owned: w.unlock <= 1 }));
   $('boss').style.display = 'none';
   selectWeapon(0, true);
   banner('준비', '첫 웨이브가 다가온다');
@@ -549,11 +550,14 @@ function startWave() {
 function endWave() {
   if (game.wave >= MAX_WAVE) return finish(true);
   game.phase = 'break';
-  game.breakT = 8;
-  const heal = Math.min(30, 100 - player.hp);
+  game.breakT = Infinity;
+  game.shopT = 2.2;
+  const heal = Math.min(30, player.maxHp - player.hp);
   player.hp += heal;
+  const bonus = 60 + 40 * game.wave;
+  game.money += bonus;
   game.score += 250 * game.wave;
-  banner('웨이브 클리어', `체력 +${heal} · 다음 웨이브까지 8초`);
+  banner('웨이브 클리어', `체력 +${heal} · 보너스 $${bonus}`);
   sfx.clear();
 }
 
@@ -565,6 +569,8 @@ function finish(won) {
   document.exitPointerLock?.();
   $('hud').classList.remove('on');
   $('pause').classList.remove('on');
+  $('shop').classList.remove('on');
+  game.shopOpen = false;
   let best = 0;
   try { best = +localStorage.getItem('lastnight-best') || 0; if (game.score > best) localStorage.setItem('lastnight-best', game.score); } catch {}
   $('endt').textContent = won ? '생존' : '사망';
@@ -598,7 +604,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => (keys[e.code] = false));
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; });
 addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || game.state !== 'play') return;
+  if (e.button !== 0 || game.state !== 'play' || game.shopOpen || game.paused) return;
   if (document.pointerLockElement !== canvas) { lock(); return; }
   mouseDown = true;
   fire(true);
@@ -606,6 +612,7 @@ addEventListener('mousedown', (e) => {
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas || game.state !== 'play' || game.paused) return;
+  if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return; // 포인터락 직후 튀는 값 무시
   player.yaw -= e.movementX * 0.0022;
   player.pitch = clamp(player.pitch - e.movementY * 0.0022, -1.5, 1.5);
 });
@@ -617,7 +624,7 @@ addEventListener('wheel', (e) => {
 }, { passive: true });
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
-  if (game.state !== 'play') return;
+  if (game.state !== 'play' || game.shopOpen) return;
   game.paused = !locked;
   $('pause').classList.toggle('on', !locked);
   if (!locked) mouseDown = false;
@@ -686,7 +693,7 @@ function fire(click) {
     if (z) {
       const head = !!hit.object.userData.head;
       const falloff = w.pellets > 1 ? clamp(1.25 - hit.distance / 18, 0.3, 1) : 1;
-      const d = w.dmg * (head ? 2 : 1) * falloff;
+      const d = w.dmg * (1 + 0.2 * g.lv) * (head ? 2 : 1) * falloff;
       const cur = dmgMap.get(z) || { d: 0, head: false, point: hit.point };
       cur.d += d; cur.head ||= head; dmgMap.set(z, cur);
       bleed(hit.point, head ? 10 : 5);
@@ -723,6 +730,7 @@ function killZombie(z, head) {
   game.kills++;
   if (head) game.heads++;
   game.score += Math.round(z.T.score * (head ? 1.5 : 1) * (1 + game.wave * 0.1));
+  game.money += Math.round((z.T.score / 10) * (head ? 1.5 : 1));
   sfx.die();
   bleed(z.g.position.clone().setY(1.2 * z.T.scale), 20);
   if (z.type === 'boss') { $('boss').style.display = 'none'; dropPickup('health', z.g.position); }
@@ -732,6 +740,79 @@ function killZombie(z, head) {
   if (ammoGuns.length && r < ammoChance) dropPickup('ammo', z.g.position);
   else if (r < ammoChance + (z.type === 'brute' ? 0.3 : 0.07)) dropPickup('health', z.g.position);
 }
+
+
+// ---------------------------------------------------------------------
+//  상점 (웨이브 사이)
+// ---------------------------------------------------------------------
+const gunOf = (id) => game.guns.find((g) => g.w.id === id);
+const SHOP = [
+  { id: 'heal', name: '구급 키트', desc: () => `체력 +50 (${Math.ceil(player.hp)}/${player.maxHp})`, cost: () => 80,
+    ok: () => player.hp < player.maxHp, buy: () => (player.hp = Math.min(player.maxHp, player.hp + 50)) },
+  { id: 'maxhp', name: '전술 조끼', desc: () => '최대 체력 +25', lv: () => game.up.hp, max: 4, cost: (l) => 150 + l * 100,
+    ok: () => true, buy: () => { game.up.hp++; player.maxHp += 25; player.hp += 25; } },
+  { id: 'armor', name: '방탄판', desc: () => '받는 피해 -12%', lv: () => game.up.armor, max: 3, cost: (l) => 200 + l * 150,
+    ok: () => true, buy: () => game.up.armor++ },
+  { id: 'speed', name: '경량 부츠', desc: () => '이동 속도 +8%', lv: () => game.up.speed, max: 2, cost: (l) => 150 + l * 150,
+    ok: () => true, buy: () => game.up.speed++ },
+  { id: 'buy-shotgun', name: '펌프 샷건 구매', desc: () => '3웨이브 전에 미리 획득', cost: () => 250,
+    show: () => !gunOf('shotgun').owned, ok: () => true, buy: () => { gunOf('shotgun').owned = true; } },
+  { id: 'buy-rifle', name: '돌격소총 구매', desc: () => '5웨이브 전에 미리 획득', cost: () => 500,
+    show: () => !gunOf('rifle').owned, ok: () => true, buy: () => { gunOf('rifle').owned = true; } },
+  ...WEAPONS.map((w) => ({
+    id: 'up-' + w.id, name: `${w.name} 강화`, desc: () => '피해량 +20%', lv: () => gunOf(w.id).lv, max: 3, cost: (l) => 120 + l * 130,
+    show: () => gunOf(w.id).owned, ok: () => true, buy: () => gunOf(w.id).lv++,
+  })),
+  { id: 'ammo-shotgun', name: '샷건 탄약', desc: () => `+12발 (보유 ${gunOf('shotgun').reserve})`, cost: () => 50,
+    show: () => gunOf('shotgun').owned, ok: () => true, buy: () => (gunOf('shotgun').reserve += 12) },
+  { id: 'ammo-rifle', name: '소총 탄약', desc: () => `+60발 (보유 ${gunOf('rifle').reserve})`, cost: () => 60,
+    show: () => gunOf('rifle').owned, ok: () => true, buy: () => (gunOf('rifle').reserve += 60) },
+];
+
+function renderShop() {
+  $('shopcash').textContent = `$${game.money}`;
+  $('shopgo').textContent = `WAVE ${game.wave + 1} 시작`;
+  $('shopgrid').innerHTML = SHOP.filter((it) => !it.show || it.show()).map((it) => {
+    const lv = it.lv ? it.lv() : null, maxed = lv !== null && lv >= it.max;
+    const cost = it.cost(lv || 0), can = !maxed && it.ok() && game.money >= cost;
+    const pips = lv === null ? '' : `<span class="pips">${'■'.repeat(lv)}${'□'.repeat(it.max - lv)}</span>`;
+    return `<button class="item" data-id="${it.id}" ${can ? '' : 'disabled'}>
+      <b>${it.name}${pips}</b><span>${it.desc()}</span><em>${maxed ? '최대' : '$' + cost}</em></button>`;
+  }).join('');
+}
+$('shopgrid').addEventListener('click', (e) => {
+  const b = e.target.closest('.item'); if (!b || b.disabled) return;
+  const it = SHOP.find((x) => x.id === b.dataset.id);
+  const cost = it.cost(it.lv ? it.lv() : 0);
+  if (game.money < cost) return;
+  game.money -= cost; it.buy(); sfx.pickup();
+  renderShop();
+});
+
+function openShop() {
+  game.shopOpen = true;
+  mouseDown = false;
+  for (const k in keys) keys[k] = false;
+  document.exitPointerLock?.();
+  bannerTimer = 0; msgTimer = 0;
+  $('banner').style.opacity = 0; $('msg').style.opacity = 0;
+  $('hud').classList.remove('on');
+  renderShop();
+  $('shop').classList.add('on');
+}
+function closeShop() {
+  if (!game.shopOpen) return;
+  initAudio();
+  $('shop').classList.remove('on');
+  game.shopOpen = false;
+  game.breakT = 4;
+  $('hud').classList.add('on');
+  lastHud = '';
+  selectWeapon(game.weapon, true);
+  lock();
+}
+$('shopgo').onclick = closeShop;
+addEventListener('keydown', (e) => { if (game.shopOpen && e.code === 'Enter') closeShop(); });
 
 // ---------------------------------------------------------------------
 //  UI 헬퍼
@@ -749,15 +830,15 @@ function updateHud() {
   const g = game.guns[game.weapon];
   const left = game.queue.length + zombies.filter((z) => !z.dead).length;
   const boss = zombies.find((z) => z.type === 'boss' && !z.dead);
-  const key = [game.wave, left, game.score, Math.ceil(player.hp), game.weapon, g.mag, g.reserve, g.reload > 0, game.guns.map((x) => x.owned).join(), boss ? Math.ceil(boss.hp) : -1, game.phase, Math.ceil(game.breakT)].join('|');
+  const key = [game.wave, left, game.score, Math.ceil(player.hp), game.money, game.weapon, g.mag, g.reserve, g.reload > 0, game.guns.map((x) => x.owned).join(), boss ? Math.ceil(boss.hp) : -1, game.phase, Math.ceil(game.breakT)].join('|');
   if (key === lastHud) return;
   lastHud = key;
   $('wave').textContent = `WAVE ${Math.max(1, game.wave)} / ${MAX_WAVE}`;
-  $('left').textContent = game.phase === 'break' ? `다음 웨이브 ${Math.ceil(game.breakT)}초` : `남은 좀비 ${left}`;
-  $('score').innerHTML = `${game.score}<small>점수</small>`;
+  $('left').textContent = game.phase === 'break' ? (game.breakT > 99 ? '웨이브 클리어' : `다음 웨이브 ${Math.ceil(game.breakT)}초`) : `남은 좀비 ${left}`;
+  $('score').innerHTML = `${game.score}<small>점수</small><span class="cash">$${game.money}</span>`;
   $('hpn').textContent = Math.ceil(player.hp);
-  $('hpfill').style.width = player.hp + '%';
-  $('low').style.opacity = player.hp < 35 ? (35 - player.hp) / 35 : 0;
+  $('hpfill').style.width = (player.hp / player.maxHp) * 100 + '%';
+  $('low').style.opacity = player.hp < player.maxHp * 0.35 ? 1 - player.hp / (player.maxHp * 0.35) : 0;
   $('ammo').innerHTML = `${g.mag}<span> / ${g.reserve === Infinity ? '∞' : g.reserve}</span>`;
   $('gname').textContent = g.w.name;
   $('reload').style.opacity = g.reload > 0 ? 1 : 0;
@@ -779,7 +860,7 @@ function updatePlayer(dt) {
   if (keys.KeyD) _v.add(_r);
   if (keys.KeyA) _v.sub(_r);
   const sprint = keys.ShiftLeft || keys.ShiftRight;
-  if (_v.lengthSq() > 0) _v.normalize().multiplyScalar(sprint ? 9 : 5.8);
+  if (_v.lengthSq() > 0) _v.normalize().multiplyScalar((sprint ? 9 : 5.8) * (1 + 0.08 * game.up.speed));
   const accel = player.onGround ? 12 : 3;
   player.vel.x += (_v.x - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (_v.z - player.vel.z) * Math.min(1, accel * dt);
@@ -883,7 +964,7 @@ function updateZombies(dt) {
     if (dist < reach && z.attackCd <= 0 && player.hp > 0) {
       z.attackCd = z.type === 'runner' ? 0.7 : 1.1;
       z.attackAnim = 0.35;
-      player.hp -= z.T.dmg;
+      player.hp -= z.T.dmg * (1 - 0.12 * game.up.armor);
       player.shake = Math.min(1, player.shake + 0.5 + z.T.dmg / 50);
       vigT = 0.4; $('vig').style.opacity = 1;
       sfx.hurt();
@@ -910,6 +991,7 @@ function updateZombies(dt) {
 
 function updateWave(dt) {
   if (game.phase === 'break') {
+    if (game.shopT > 0) { game.shopT -= dt; if (game.shopT <= 0) openShop(); }
     game.breakT -= dt;
     if (game.breakT <= 0) startWave();
     return;
@@ -954,7 +1036,7 @@ function updateFx(dt) {
     p.g.position.y = 0.45 + Math.sin(p.t * 3) * 0.1;
     const close = Math.hypot(p.g.position.x - player.pos.x, p.g.position.z - player.pos.z) < 1.3;
     let take = false;
-    if (close && p.type === 'health' && player.hp < 100) { player.hp = Math.min(100, player.hp + 30); take = true; message('체력 +30'); }
+    if (close && p.type === 'health' && player.hp < player.maxHp) { player.hp = Math.min(player.maxHp, player.hp + 30); take = true; message('체력 +30'); }
     if (close && p.type === 'ammo') {
       const got = [];
       for (const g of game.guns) if (g.owned && g.w.reserve !== Infinity) { const a = g.w.id === 'shotgun' ? 8 : 30; g.reserve += a; got.push(`${g.w.name} +${a}`); }
@@ -986,7 +1068,7 @@ function loop() {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   game.time += dt;
-  if (game.state === 'play' && !game.paused) {
+  if (game.state === 'play' && !game.paused && !game.shopOpen) {
     updatePlayer(dt);
     updateWave(dt);
     updateZombies(dt);
@@ -1005,7 +1087,7 @@ for (let i = 0; i < 6; i++) {
   z.g.position.set(rand(-8, 8), 0, rand(-8, 8)); z.g.rotation.y = rand(0, 6);
   scene.add(z.g); zombies.push(z); z.rise = 1;
 }
-game.guns = WEAPONS.map((w) => ({ w, mag: w.mag, reserve: w.reserve, cd: 0, reload: 0, owned: w.unlock <= 1 }));
+game.guns = WEAPONS.map((w) => ({ w, mag: w.mag, reserve: w.reserve, cd: 0, reload: 0, lv: 0, owned: w.unlock <= 1 }));
 
 // 디버그/테스트 훅
 window.__game = { game, player, zombies: () => zombies, startWave, spawnZombie, finish };

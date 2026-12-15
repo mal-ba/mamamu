@@ -19,6 +19,7 @@ canvas{display:block;width:100vw;height:100vh}
 #wave{font-size:34px;line-height:1}
 #left{font-size:15px;opacity:.85}
 #score{position:absolute;top:16px;right:20px;text-align:right;font-size:28px;text-shadow:0 2px 6px #000}
+#score .cash{display:block;font-size:22px;color:#e9c46a}
 #score small{display:block;font:500 13px "Noto Sans KR",sans-serif;opacity:.7}
 #hp{position:absolute;left:20px;bottom:20px;width:min(300px,40vw);background:var(--ui);padding:10px 12px;border-radius:6px}
 #hp b{font-size:26px}
@@ -67,6 +68,19 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
 .stats div{font-size:30px}
 .stats small{display:block;font:500 13px "Noto Sans KR",sans-serif;opacity:.7}
 .note{font-size:13px;opacity:.6}
+#shop .box{max-width:880px;width:100%}
+#shophead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+#shophead h2{margin:0}
+#shopcash{font-size:34px;color:#e9c46a}
+#shopgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:10px;max-height:60vh;overflow:auto;padding:2px}
+.item{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;min-height:96px;background:rgba(20,32,36,.85);border:1px solid rgba(159,208,224,.25);border-radius:8px;cursor:pointer;font:15px "Noto Sans KR",sans-serif;color:var(--bone)}
+.item:hover:not([disabled]){border-color:var(--moon);background:rgba(30,52,58,.95)}
+.item:focus-visible{outline:3px solid var(--moon)}
+.item[disabled]{opacity:.38;cursor:default}
+.item b{font-weight:800;display:flex;justify-content:space-between;gap:8px}
+.item span{font-size:13px;opacity:.8}
+.item em{font:18px "Black Ops One",Impact,sans-serif;font-style:normal;color:#e9c46a;margin-top:auto}
+.pips{font-size:11px;color:var(--moon);letter-spacing:2px}
 </style>
 </head>
 <body>
@@ -95,6 +109,7 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
     <b>R</b><span>재장전</span>
     <b>1 · 2 · 3 / 휠</b><span>무기 교체 (샷건 3웨이브, 소총 5웨이브 해금)</span>
     <b>Esc</b><span>일시정지</span>
+    <b>상점</b><span>웨이브 클리어 후 자동으로 열림</span>
   </div>
   <button id="start">게임 시작</button>
   <p class="note" id="best"></p>
@@ -104,6 +119,13 @@ button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
 <div id="pause" class="scr"><div class="box">
   <h2 class="t">일시정지</h2>
   <button id="resume">계속하기</button>
+</div></div>
+
+<div id="shop" class="scr"><div class="box">
+  <div id="shophead"><h2 class="t">보급 상점</h2><div id="shopcash" class="t">$0</div></div>
+  <div id="shopgrid"></div>
+  <button id="shopgo">WAVE 시작</button>
+  <p class="note">좀비 처치와 웨이브 클리어 보너스로 돈을 번다. Enter로 바로 시작.</p>
 </div></div>
 
 <div id="end" class="scr"><div class="box">
