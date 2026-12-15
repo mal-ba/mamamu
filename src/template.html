@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마지막 밤 — 좀비 웨이브 FPS</title>
+<meta name="claude:search" content="브라우저에서 바로 하는 1인칭 슈팅 좀비 서바이벌 게임. 달빛 아래 폐허 광장에서 권총, 샷건, 돌격소총으로 10개의 웨이브를 버티고 마지막 웨이브의 보스를 쓰러뜨린다. 웨이브 디펜스, 호드 모드 스타일의 3D FPS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Noto+Sans+KR:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--blood:#d7262b;--bone:#f1ead8;--moon:#9fd0e0;--ui:rgba(8,14,16,.62)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#06090a;color:var(--bone);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;user-select:none}
+canvas{display:block;width:100vw;height:100vh}
+.t{font-family:"Black Ops One",Impact,"Noto Sans KR",sans-serif;letter-spacing:.02em}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#hud.on{display:block}
+#top{position:absolute;top:16px;left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 6px #000}
+#wave{font-size:34px;line-height:1}
+#left{font-size:15px;opacity:.85}
+#score{position:absolute;top:16px;right:20px;text-align:right;font-size:28px;text-shadow:0 2px 6px #000}
+#score small{display:block;font:500 13px "Noto Sans KR",sans-serif;opacity:.7}
+#hp{position:absolute;left:20px;bottom:20px;width:min(300px,40vw);background:var(--ui);padding:10px 12px;border-radius:6px}
+#hp b{font-size:26px}
+#hpbar{height:10px;background:#2a1414;border-radius:5px;overflow:hidden;margin-top:6px}
+#hpfill{height:100%;width:100%;background:linear-gradient(90deg,#a4161a,#e5383b);transition:width .15s}
+#gun{position:absolute;right:20px;bottom:20px;text-align:right;background:var(--ui);padding:10px 14px;border-radius:6px;min-width:200px}
+#ammo{font-size:40px;line-height:1}
+#ammo span{font-size:20px;opacity:.6}
+#gname{font-size:14px;opacity:.85}
+#slots{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+#slots div{font-size:12px;padding:2px 8px;border:1px solid rgba(255,255,255,.25);border-radius:4px;opacity:.55}
+#slots div.cur{opacity:1;border-color:var(--moon);color:var(--moon)}
+#slots div.lock{opacity:.25}
+#cross{position:absolute;left:50%;top:50%;width:0;height:0}
+#cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross i:nth-child(1),#cross i:nth-child(2){width:2px;height:9px;left:-1px}
+#cross i:nth-child(3),#cross i:nth-child(4){height:2px;width:9px;top:-1px}
+#cross i.dot{width:2px;height:2px;left:-1px;top:-1px}
+#hit{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;opacity:0;transition:opacity .12s}
+#hit:before,#hit:after{content:"";position:absolute;left:12px;top:-3px;width:2px;height:32px;background:#fff;transform:rotate(45deg)}
+#hit:after{transform:rotate(-45deg)}
+#hit.head:before,#hit.head:after{background:var(--blood)}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(190,10,10,.75));opacity:0;transition:opacity .25s}
+#low{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(120,0,0,.6));opacity:0}
+#banner{position:absolute;top:28%;left:0;right:0;text-align:center;font-size:clamp(36px,7vw,72px);text-shadow:0 4px 18px #000;opacity:0;transition:opacity .4s}
+#banner small{display:block;font:800 clamp(15px,2vw,20px) "Noto Sans KR",sans-serif;color:var(--moon)}
+#reload{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);font-size:13px;color:var(--moon);opacity:0}
+#boss{position:absolute;top:96px;left:50%;transform:translateX(-50%);width:min(520px,70vw);display:none;text-align:center;font-size:14px;text-shadow:0 2px 4px #000}
+#bossbar{height:12px;background:#1e0f24;border:1px solid #7b2cbf;border-radius:6px;overflow:hidden;margin-top:4px}
+#bossfill{height:100%;width:100%;background:linear-gradient(90deg,#5a189a,#c77dff)}
+#msg{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);font-weight:800;color:var(--moon);text-shadow:0 2px 6px #000;opacity:0;transition:opacity .3s}
+.scr{position:fixed;inset:0;display:none;place-items:center;background:radial-gradient(ellipse at 50% 30%,rgba(20,40,46,.55),rgba(3,6,7,.92));text-align:center;padding:24px}
+.scr.on{display:grid}
+.box{max-width:560px}
+.scr h1{font-size:clamp(48px,11vw,96px);line-height:1;margin:0;color:var(--bone);text-shadow:0 0 30px rgba(215,38,43,.55)}
+.scr h1 em{font-style:normal;color:var(--blood)}
+.scr h2{font-size:clamp(36px,8vw,64px);margin:0 0 8px;line-height:1.05}
+.scr p{margin:10px 0;opacity:.85}
+.keys{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:center;text-align:left;margin:22px auto;font-size:14px;opacity:.85}
+.keys b{color:var(--moon);font-weight:800}
+button{font:20px "Black Ops One",Impact,sans-serif;color:#120606;background:var(--bone);border:0;border-radius:6px;padding:14px 38px;cursor:pointer;margin-top:10px;box-shadow:0 6px 0 #8c1c13}
+button:hover{background:#fff}
+button:active{transform:translateY(3px);box-shadow:0 3px 0 #8c1c13}
+button:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
+.stats{display:flex;gap:28px;justify-content:center;margin:18px 0}
+.stats div{font-size:30px}
+.stats small{display:block;font:500 13px "Noto Sans KR",sans-serif;opacity:.7}
+.note{font-size:13px;opacity:.6}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="vig"></div><div id="low"></div>
+  <div id="top"><div id="wave" class="t">WAVE 1 / 10</div><div id="left">남은 좀비 0</div></div>
+  <div id="score" class="t">0<small>점수</small></div>
+  <div id="boss">무덤의 군주<div id="bossbar"><div id="bossfill"></div></div></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><i class="dot"></i></div>
+  <div id="hit"></div>
+  <div id="reload">재장전 중…</div>
+  <div id="banner" class="t"></div>
+  <div id="msg"></div>
+  <div id="hp"><b class="t" id="hpn">100</b> 체력<div id="hpbar"><div id="hpfill"></div></div></div>
+  <div id="gun"><div id="ammo" class="t">12<span> / ∞</span></div><div id="gname">권총</div><div id="slots"></div></div>
+</div>
+
+<div id="menu" class="scr on"><div class="box">
+  <h1 class="t">마지막 <em>밤</em></h1>
+  <p>달이 지기 전까지 10번의 웨이브를 버텨라. 마지막 웨이브엔 무덤의 군주가 온다.</p>
+  <div class="keys">
+    <b>WASD</b><span>이동 · <b>Shift</b> 달리기 · <b>Space</b> 점프</span>
+    <b>마우스</b><span>조준 · <b>좌클릭</b> 사격</span>
+    <b>R</b><span>재장전</span>
+    <b>1 · 2 · 3 / 휠</b><span>무기 교체 (샷건 3웨이브, 소총 5웨이브 해금)</span>
+    <b>Esc</b><span>일시정지</span>
+  </div>
+  <button id="start">게임 시작</button>
+  <p class="note" id="best"></p>
+  <p class="note">데스크톱 + 마우스 전용. 머리를 맞히면 2배 피해.</p>
+</div></div>
+
+<div id="pause" class="scr"><div class="box">
+  <h2 class="t">일시정지</h2>
+  <button id="resume">계속하기</button>
+</div></div>
+
+<div id="end" class="scr"><div class="box">
+  <h2 class="t" id="endt">사망</h2>
+  <p id="endp"></p>
+  <div class="stats" id="ends"></div>
+  <button id="again">다시 하기</button>
+</div></div>
+
+<script>/*__GAME__*/</script>
+</body>
+</html>

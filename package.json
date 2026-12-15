@@ -1,0 +1,13 @@
+{
+  "name": "last-night-zombie-fps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "브라우저 FPS 좀비 웨이브 서바이벌 (10웨이브)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "three": "0.187.0"
+  }
+}
