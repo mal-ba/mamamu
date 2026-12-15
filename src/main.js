@@ -134,7 +134,7 @@ function block(x, z, w, h, d, mat, rotY = 0, collide = true) {
   if (collide) {
     // 90도 단위 회전만 충돌에 반영
     const swap = Math.abs(Math.sin(rotY)) > 0.7;
-    obstacles.push({ x, z, hw: (swap ? d : w) / 2, hd: (swap ? w : d) / 2 });
+    obstacles.push({ x, z, hw: (swap ? d : w) / 2, hd: (swap ? w : d) / 2, h });
   }
   return m;
 }
@@ -197,7 +197,7 @@ for (const [x, z] of lampSpots) {
   head.position.set(x, 6, z); scene.add(head);
   const l = new THREE.PointLight(0xff9a3c, 60, 22, 1.6);
   l.position.set(x, 5.7, z); scene.add(l);
-  obstacles.push({ x, z, hw: 0.15, hd: 0.15 });
+  obstacles.push({ x, z, hw: 0.15, hd: 0.15, h: 6 });
 }
 
 // 죽은 나무 (장식, 벽 근처)
@@ -224,6 +224,17 @@ for (let i = 0; i < 14; i++) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   var dust = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x9fb9c0, size: 0.06, transparent: true, opacity: 0.5, depthWrite: false }));
   scene.add(dust);
+}
+
+function solidAt(x, y, z) {
+  if (Math.abs(x) > HALF || Math.abs(z) > HALF) return true;
+  return obstacles.some((o) => Math.abs(x - o.x) < o.hw && Math.abs(z - o.z) < o.hd && y < o.h);
+}
+// a→b 사이에 장애물이 있는지 (0.5m 간격 샘플링)
+function lineClear(ax, ay, az, bx, by, bz) {
+  const d = Math.hypot(bx - ax, by - ay, bz - az), n = Math.ceil(d / 0.5);
+  for (let i = 1; i < n; i++) { const t = i / n; if (solidAt(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t)) return false; }
+  return true;
 }
 
 function collide(p, r) {
@@ -284,6 +295,10 @@ const sfx = {
   hurt() { sTone(120, 50, 0.3, 0.8, 'sawtooth'); sNoise(0.25, 400, 0.5); },
   pickup() { sTone(600, 1300, 0.15, 0.3, 'triangle'); },
   die() { sNoise(0.4, 500, 0.5); sTone(160, 40, 0.5, 0.35, 'sawtooth'); },
+  boom() { sNoise(0.9, 500, 1.3); sTone(90, 28, 0.7, 1.0, 'sine'); },
+  hiss() { sNoise(0.7, 3500, 0.35, 'highpass'); },
+  gurgle() { sTone(260, 110, 0.45, 0.25, 'sawtooth'); },
+  spit() { sNoise(0.22, 1400, 0.45, 'bandpass', 3); },
   wave() { sTone(110, 55, 1.6, 0.5, 'sawtooth'); sTone(165, 82, 1.6, 0.3, 'sawtooth'); },
   clear() { [523, 659, 784].forEach((f, i) => setTimeout(() => sTone(f, f, 0.35, 0.25, 'triangle'), i * 140)); },
   groan(vol, pitch = 1) {
@@ -366,6 +381,9 @@ const TYPES = {
   walker: { hp: 70, speed: 2.1, dmg: 10, scale: 1, skin: 0x6f8f5a, cloth: 0x3d4a5c, pants: 0x2b2b30, eye: 0xff3a1a, score: 100, pitch: 1 },
   runner: { hp: 40, speed: 4.6, dmg: 7, scale: 0.9, skin: 0x9b8f6a, cloth: 0x7a2020, pants: 0x3b2d22, eye: 0xffd21a, score: 150, pitch: 1.4 },
   brute: { hp: 260, speed: 1.55, dmg: 24, scale: 1.45, skin: 0x5a6e4a, cloth: 0x4a3a2a, pants: 0x222, eye: 0xff1a1a, score: 400, pitch: 0.7 },
+  spitter: { hp: 55, speed: 2.4, dmg: 6, scale: 1, skin: 0xa9b83a, cloth: 0x2f3b1e, pants: 0x1e2416, eye: 0x9dff3a, score: 200, pitch: 1.2 },
+  exploder: { hp: 45, speed: 3.3, dmg: 0, scale: 1.1, skin: 0xc0784a, cloth: 0x5a2a1a, pants: 0x2b1a12, eye: 0xffa01a, score: 120, pitch: 0.9 },
+  crawler: { hp: 45, speed: 3.6, dmg: 8, scale: 1, skin: 0x8a9a7a, cloth: 0x3a3a3a, pants: 0x222222, eye: 0xff3a1a, score: 150, pitch: 1.6 },
   boss: { hp: 3200, speed: 2.0, dmg: 35, scale: 2.6, skin: 0x5e4a6e, cloth: 0x1e1226, pants: 0x140c1a, eye: 0xc77dff, score: 5000, pitch: 0.45 },
 };
 const GEO = {
@@ -402,6 +420,25 @@ function makeZombie(type, wave) {
   mk(GEO.limb, skin, 0, -0.34, 0, armL); mk(GEO.limb, skin, 0, -0.34, 0, armR);
   armL.rotation.x = armR.rotation.x = -1.35;
 
+  let glow = null, crawl = false;
+  if (type === 'spitter') {
+    glow = new THREE.MeshStandardMaterial({ color: 0x9dff3a, emissive: 0x7fdc1a, emissiveIntensity: 1.5 });
+    const sac = mk(new THREE.BoxGeometry(0.34, 0.24, 0.2), glow, 0, -0.04, 0.2, headP); sac.userData.head = true;
+    mk(new THREE.BoxGeometry(0.3, 0.22, 0.12), glow, 0, 1.4, -0.22).castShadow = false; // 등에 달린 산성 주머니
+  } else if (type === 'exploder') {
+    body.scale.set(1.55, 1.25, 1.9);
+    glow = new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7010, emissiveIntensity: 1.5 });
+    for (const [x, y, zz] of [[0.25, 1.38, 0.33], [-0.3, 1.2, 0.3], [0.05, 1.05, 0.35], [-0.12, 1.5, 0.32], [0.42, 1.15, 0.1], [-0.45, 1.4, 0]]) {
+      const b = mk(new THREE.BoxGeometry(0.14, 0.14, 0.1), glow, x, y, zz); b.castShadow = false;
+    }
+  } else if (type === 'crawler') {
+    crawl = true;
+    legL.visible = legR.visible = false;
+    body.position.set(0, 0.32, -0.05); body.rotation.x = Math.PI / 2 - 0.15;
+    headP.position.set(0, 0.32, 0.42);
+    armL.position.set(-0.36, 0.42, 0.25); armR.position.set(0.36, 0.42, 0.25);
+  }
+
   g.scale.setScalar(T.scale * rand(0.95, 1.05));
   const hpMul = (1 + (wave - 1) * 0.09) * D().hp;
   const z = {
@@ -416,6 +453,7 @@ function makeZombie(type, wave) {
     rise: 0, dead: false, deadT: 0, flash: 0,
     side: Math.random() < 0.5 ? -1 : 1, stuckT: 0,
     chargeT: 6, charging: 0,
+    glow, crawl, spitT: rand(1.5, 3), windup: 0, fuse: -1, exploded: false,
   };
   g.userData.zombie = z;
   return z;
@@ -523,6 +561,8 @@ function resetGame() {
   for (const z of zombies) scene.remove(z.g);
   for (const p of pickups) scene.remove(p.g);
   zombies = []; pickups.length = 0;
+  for (const a of [...acidShots, ...puddles, ...booms]) { scene.remove(a.m); if (a.l) scene.remove(a.l); }
+  acidShots.length = puddles.length = booms.length = 0;
   Object.assign(player, { vy: 0, onGround: true, hp: 100, maxHp: 100, yaw: Math.PI, pitch: 0, kick: 0, shake: 0 });
   player.pos.set(0, 0, 0); player.vel.set(0, 0, 0);
   Object.assign(game, { wave: 0, phase: 'break', breakT: 3, queue: [], spawnT: 0, score: 0, kills: 0, heads: 0, shots: 0, hits: 0, weapon: 0, time: 0, money: 0, shopT: 0, shopOpen: false, up: { hp: 0, armor: 0, speed: 0 } });
@@ -535,14 +575,23 @@ function resetGame() {
 function waveList(n) {
   const list = [];
   const add = (t, c) => { c = Math.round(c * D().count); for (let i = 0; i < c; i++) list.push(t); };
-  add('walker', 5 + n * 3);
-  if (n >= 2) add('runner', Math.round((n - 1) * 2.2));
+  add('walker', 5 + n * 2.5);
+  if (n >= 2) add('runner', Math.round((n - 1) * 2));
+  if (n >= 3) add('spitter', Math.max(1, Math.round((n - 2) * 0.9)));
   if (n >= 4) add('brute', n - 3);
+  if (n >= 4) add('exploder', Math.max(2, n - 3));
+  if (n >= 6) add('crawler', Math.round((n - 5) * 1.8) + 1);
   for (let i = list.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [list[i], list[j]] = [list[j], list[i]]; }
   if (n === MAX_WAVE) list.splice(4, 0, 'boss');
   return list;
 }
 
+const INTRO = {
+  2: '러너: 빠르지만 약하다',
+  3: '스피터: 멀리서 산을 뱉는다. 바닥 웅덩이를 피하라',
+  4: '브루트 · 폭탄 좀비: 가까이 오기 전에 쏴라. 폭발은 다른 좀비도 날린다',
+  6: '크롤러: 바닥을 기어 온다. 조준을 낮춰라',
+};
 function startWave() {
   game.wave++;
   game.phase = 'fight';
@@ -554,7 +603,8 @@ function startWave() {
     selectWeapon(game.guns.indexOf(unlocked));
     message(`${unlocked.w.name} 획득! [${game.guns.indexOf(unlocked) + 1}]`);
   }
-  banner(`WAVE ${game.wave}`, game.wave === MAX_WAVE ? '마지막 웨이브' : `좀비 ${game.queue.length}마리`);
+  const intro = INTRO[game.wave];
+  banner(`WAVE ${game.wave}`, game.wave === MAX_WAVE ? '마지막 웨이브' : intro ? `새 좀비 — ${intro}` : `좀비 ${game.queue.length}마리`);
   sfx.wave();
 }
 
@@ -744,12 +794,100 @@ function fire(click) {
   if (g.mag === 0 && g.reserve > 0) setTimeout(reload, 150);
 }
 
-function damageZombie(z, dmg, head, point) {
+function damageZombie(z, dmg, head, point, byPlayer = true) {
   if (z.dead) return;
   z.hp -= dmg;
   z.flash = 0.08;
   if (z.type !== 'boss') { z.g.position.addScaledVector(_dir.set(z.g.position.x - player.pos.x, 0, z.g.position.z - player.pos.z).normalize(), Math.min(0.35, dmg / 200)); }
   if (z.hp <= 0) killZombie(z, head, point);
+}
+
+function hurtPlayer(amount, acid = false, quiet = false) {
+  player.hp -= amount * D().dmg * (1 - 0.12 * game.up.armor);
+  if (!quiet) { player.shake = Math.min(1, player.shake + 0.4 + amount / 50); sfx.hurt(); }
+  vigT = quiet ? 0.15 : 0.4;
+  const v = $('vig'); v.classList.toggle('acid', acid); v.style.opacity = 1;
+  if (player.hp <= 0) { player.hp = 0; finish(false); return true; }
+  return false;
+}
+
+// ---- 폭발
+const booms = [];
+const boomGeo = new THREE.SphereGeometry(1, 16, 12);
+function explode(pos, byPlayer) {
+  const m = new THREE.Mesh(boomGeo, new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  m.position.copy(pos).setY(1);
+  const l = new THREE.PointLight(0xff8030, 120, 16, 2); l.position.copy(m.position);
+  scene.add(m, l);
+  booms.push({ m, l, t: 0 });
+  sfx.boom();
+  bleed(m.position, 25);
+  const R = 4.5;
+  const pd = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
+  player.shake = Math.min(1, player.shake + clamp(1 - pd / 20, 0, 1));
+  if (pd < R && game.state === 'play') { if (hurtPlayer(8 + 37 * (1 - pd / R))) return; }
+  for (const o of zombies) {
+    if (o.dead || o.rise < 1) continue;
+    const d = Math.hypot(o.g.position.x - pos.x, o.g.position.z - pos.z);
+    if (d < R) damageZombie(o, (o.type === 'boss' ? 60 : 170) * (1 - d / R), false, null, byPlayer);
+  }
+}
+
+// ---- 산성 투사체 / 웅덩이
+const acidShots = [], puddles = [];
+const acidMat = new THREE.MeshStandardMaterial({ color: 0x9dff3a, emissive: 0x7fdc1a, emissiveIntensity: 2 });
+const acidGeo = new THREE.SphereGeometry(0.16, 10, 8);
+function spit(z) {
+  const from = new THREE.Vector3();
+  z.headP.getWorldPosition(from);
+  const tgt = new THREE.Vector3(player.pos.x, player.pos.y + 1.1, player.pos.z);
+  const t = clamp(from.distanceTo(tgt) / 15, 0.35, 1.3);
+  tgt.x += player.vel.x * t * 0.7; tgt.z += player.vel.z * t * 0.7;
+  const G = 7;
+  const v = new THREE.Vector3((tgt.x - from.x) / t, (tgt.y - from.y + 0.5 * G * t * t) / t, (tgt.z - from.z) / t);
+  const m = new THREE.Mesh(acidGeo, acidMat);
+  m.position.copy(from);
+  scene.add(m);
+  acidShots.push({ m, v, life: 4 });
+  sfx.spit();
+}
+const puddleGeo = new THREE.CircleGeometry(1.4, 20);
+function addPuddle(x, z) {
+  const m = new THREE.Mesh(puddleGeo, new THREE.MeshStandardMaterial({ color: 0x6fc21a, emissive: 0x4fa010, emissiveIntensity: 0.9, transparent: true, opacity: 0.75, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z);
+  scene.add(m);
+  puddles.push({ m, x, z, life: 5 });
+}
+let acidSoundT = 0;
+function updateAcid(dt) {
+  for (let i = acidShots.length - 1; i >= 0; i--) {
+    const a = acidShots[i], p = a.m.position;
+    a.life -= dt; a.v.y -= 7 * dt; p.addScaledVector(a.v, dt);
+    const hitP = Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 0.65 && p.y > player.pos.y && p.y < player.pos.y + 1.9;
+    let gone = a.life <= 0;
+    if (hitP) { gone = true; if (hurtPlayer(12, true)) return; }
+    else if (p.y <= 0.05 || solidAt(p.x, p.y, p.z)) { gone = true; addPuddle(p.x, p.z); bleed(p, 4); }
+    if (gone) { scene.remove(a.m); acidShots.splice(i, 1); }
+  }
+  acidSoundT -= dt;
+  for (let i = puddles.length - 1; i >= 0; i--) {
+    const q = puddles[i];
+    q.life -= dt;
+    q.m.material.opacity = Math.min(0.75, q.life * 0.6);
+    if (player.onGround && Math.hypot(player.pos.x - q.x, player.pos.z - q.z) < 1.35) {
+      if (acidSoundT <= 0) { acidSoundT = 0.6; sfx.hit(); }
+      if (hurtPlayer(10 * dt, true, true)) return;
+    }
+    if (q.life <= 0) { scene.remove(q.m); q.m.material.dispose(); puddles.splice(i, 1); }
+  }
+  for (let i = booms.length - 1; i >= 0; i--) {
+    const b = booms[i];
+    b.t += dt;
+    b.m.scale.setScalar(0.5 + b.t * 14);
+    b.m.material.opacity = Math.max(0, 0.9 - b.t * 2.6);
+    b.l.intensity = Math.max(0, 120 - b.t * 400);
+    if (b.t > 0.4) { scene.remove(b.m, b.l); b.m.material.dispose(); booms.splice(i, 1); }
+  }
 }
 
 function killZombie(z, head) {
@@ -760,6 +898,7 @@ function killZombie(z, head) {
   game.money += Math.round((z.T.score / 10) * (head ? 1.5 : 1) * D().money);
   sfx.die();
   bleed(z.g.position.clone().setY(1.2 * z.T.scale), 20);
+  if (z.type === 'exploder' && !z.exploded) { z.exploded = true; z.g.visible = false; z.deadT = 2.9; explode(z.g.position.clone(), true); return; }
   if (z.type === 'boss') { $('boss').style.display = 'none'; dropPickup('health', z.g.position); }
   const r = Math.random();
   const ammoGuns = game.guns.filter((g) => g.owned && g.w.reserve !== Infinity);
@@ -938,7 +1077,7 @@ function updateZombies(dt) {
     const g = z.g, p = g.position;
     if (z.dead) {
       z.deadT += dt;
-      g.rotation.x = Math.max(-Math.PI / 2, -z.deadT * 5);
+      if (!z.crawl) g.rotation.x = Math.max(-Math.PI / 2, -z.deadT * 5);
       p.y = z.deadT > 1.2 ? -(z.deadT - 1.2) * 1.2 : 0;
       continue;
     }
@@ -967,13 +1106,45 @@ function updateZombies(dt) {
     }
 
     let spd = z.speed;
+    let free = false; // true면 거리와 상관없이 이동
+    if (z.type === 'spitter') {
+      // 7~12m 거리를 유지하며 옆으로 움직이다가 산을 뱉는다
+      free = true;
+      if (dist < 7) { mx = -mx; mz = -mz; }
+      else if (dist < 12) { const tx = -dz / dist * z.side, tz = dx / dist * z.side; mx = tx * 0.8 + mx * 0.1; mz = tz * 0.8 + mz * 0.1; spd *= 0.6; if (Math.random() < dt * 0.3) z.side *= -1; }
+      z.spitT -= dt;
+      if (z.windup > 0) {
+        spd = 0; z.windup -= dt;
+        z.headP.rotation.x = -0.5;
+        z.glow.emissiveIntensity = 4;
+        if (z.windup <= 0) { spit(z); z.headP.rotation.x = 0; z.glow.emissiveIntensity = 1.5; }
+      } else if (z.spitT <= 0 && dist < 18) {
+        z.spitT = rand(2.6, 3.8);
+        const hy = 1.7 * z.g.scale.x;
+        if (lineClear(p.x, hy, p.z, player.pos.x, player.pos.y + 1.2, player.pos.z)) { z.windup = 0.6; sfx.gurgle(); }
+        else z.spitT = 0.5;
+      }
+    } else if (z.type === 'exploder') {
+      z.glow.emissiveIntensity = z.fuse > 0 ? (Math.sin(game.time * 40) > 0 ? 6 : 0.5) : 1.5 + Math.sin(game.time * 5 + z.phase);
+      if (z.fuse < 0 && dist < 2.2) { z.fuse = 0.7; sfx.hiss(); }
+      if (z.fuse > 0) {
+        spd = 0; z.fuse -= dt;
+        z.g.scale.setScalar(z.T.scale * (1 + (0.7 - z.fuse) * 0.25));
+        if (z.fuse <= 0) {
+          z.exploded = true; z.dead = true; z.deadT = 2.9; g.visible = false;
+          explode(p.clone(), false);
+          if (game.state !== 'play') return;
+          continue;
+        }
+      }
+    }
     if (z.type === 'boss') {
       z.chargeT -= dt;
       if (z.chargeT <= 0 && dist > 6) { z.charging = 1.3; z.chargeT = rand(5, 8); sfx.groan(1, 0.35); }
       if (z.charging > 0) { z.charging -= dt; spd *= 2.6; player.shake = Math.max(player.shake, 0.35 * clamp(1 - dist / 25, 0, 1)); }
     }
     const reach = 0.95 + z.r + PLAYER_R;
-    const moveAmt = dist > reach - 0.25 ? spd * dt : 0;
+    const moveAmt = free || dist > reach - 0.25 ? spd * dt : 0;
     const bx = p.x, bz = p.z;
     p.x += mx * moveAmt; p.z += mz * moveAmt;
     collide(p, z.r);
@@ -988,19 +1159,22 @@ function updateZombies(dt) {
 
     // 공격
     z.attackCd -= dt;
-    if (dist < reach && z.attackCd <= 0 && player.hp > 0) {
-      z.attackCd = z.type === 'runner' ? 0.7 : 1.1;
+    if (z.T.dmg > 0 && dist < reach && z.attackCd <= 0 && player.hp > 0) {
+      z.attackCd = z.type === 'runner' || z.type === 'crawler' ? 0.7 : 1.1;
       z.attackAnim = 0.35;
-      player.hp -= z.T.dmg * D().dmg * (1 - 0.12 * game.up.armor);
-      player.shake = Math.min(1, player.shake + 0.5 + z.T.dmg / 50);
-      vigT = 0.4; $('vig').style.opacity = 1;
-      sfx.hurt();
-      if (player.hp <= 0) { player.hp = 0; finish(false); return; }
+      if (hurtPlayer(z.T.dmg)) return;
     }
     z.attackAnim = Math.max(0, z.attackAnim - dt);
     const atk = Math.sin((z.attackAnim / 0.35) * Math.PI);
-    z.armL.rotation.x = -1.35 + Math.sin(z.phase * 0.9) * 0.12 - atk * 0.9;
-    z.armR.rotation.x = -1.35 + Math.cos(z.phase * 0.9) * 0.12 - atk * 0.9;
+    if (z.crawl) {
+      // 팔로 바닥을 긁으며 전진
+      z.armL.rotation.x = -1.2 + Math.sin(z.phase * 1.3) * 0.7 - atk * 0.6;
+      z.armR.rotation.x = -1.2 - Math.sin(z.phase * 1.3) * 0.7 - atk * 0.6;
+      g.position.y = Math.abs(Math.sin(z.phase * 1.3)) * 0.06;
+    } else {
+      z.armL.rotation.x = -1.35 + Math.sin(z.phase * 0.9) * 0.12 - atk * 0.9;
+      z.armR.rotation.x = -1.35 + Math.cos(z.phase * 0.9) * 0.12 - atk * 0.9;
+    }
 
     // 피격 번쩍임
     if (z.flash > 0) { z.flash -= dt; const e = z.flash > 0 ? 0.9 : 0; for (const m of z.mats) m.emissive.setScalar(e); }
@@ -1099,6 +1273,7 @@ function loop() {
     updatePlayer(dt);
     updateWave(dt);
     updateZombies(dt);
+    if (game.state === 'play') updateAcid(dt);
     updateFx(dt);
     if (game.state === 'play') updateHud();
   } else if (game.state === 'menu') {
@@ -1110,13 +1285,13 @@ function loop() {
 
 // 메뉴 배경용 좀비 몇 마리
 for (let i = 0; i < 6; i++) {
-  const z = makeZombie(i === 0 ? 'brute' : i < 3 ? 'runner' : 'walker', 1);
+  const z = makeZombie(['brute', 'exploder', 'spitter', 'runner', 'walker', 'crawler'][i], 1);
   z.g.position.set(rand(-8, 8), 0, rand(-8, 8)); z.g.rotation.y = rand(0, 6);
   scene.add(z.g); zombies.push(z); z.rise = 1;
 }
 game.guns = WEAPONS.map((w) => ({ w, mag: w.mag, reserve: w.reserve, cd: 0, reload: 0, lv: 0, owned: w.unlock <= 1 }));
 
 // 디버그/테스트 훅
-window.__game = { game, player, zombies: () => zombies, startWave, spawnZombie, finish };
+window.__game = { game, player, zombies: () => zombies, startWave, spawnZombie, finish, puddles, acidShots };
 
 loop();
