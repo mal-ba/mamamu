@@ -49,6 +49,7 @@ canvas{display:block;width:100vw;height:100vh}
 #banner small{display:block;font:800 clamp(15px,2vw,20px) "Noto Sans KR",sans-serif;color:var(--moon)}
 #reload{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);font-size:13px;color:var(--moon);opacity:0}
 #boss{position:absolute;top:96px;left:50%;transform:translateX(-50%);width:min(520px,70vw);display:none;text-align:center;font-size:14px;text-shadow:0 2px 4px #000}
+#bossmsg{min-height:22px;margin-top:6px;font-weight:800;font-size:16px;color:#e0aaff}
 #bossbar{height:12px;background:#1e0f24;border:1px solid #7b2cbf;border-radius:6px;overflow:hidden;margin-top:4px}
 #bossfill{height:100%;width:100%;background:linear-gradient(90deg,#5a189a,#c77dff)}
 #msg{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);font-weight:800;color:var(--moon);text-shadow:0 2px 6px #000;opacity:0;transition:opacity .3s}
@@ -99,7 +100,7 @@ button.sub:hover{background:rgba(255,255,255,.08)}
   <div id="vig"></div><div id="low"></div>
   <div id="top"><div id="wave" class="t">WAVE 1 / 10</div><div id="left">남은 좀비 0</div></div>
   <div id="score" class="t">0<small>점수</small></div>
-  <div id="boss">무덤의 군주<div id="bossbar"><div id="bossfill"></div></div></div>
+  <div id="boss">무덤의 군주<div id="bossbar"><div id="bossfill"></div></div><div id="bossmsg"></div></div>
   <div id="cross"><i></i><i></i><i></i><i></i><i class="dot"></i></div>
   <div id="hit"></div>
   <div id="reload">재장전 중…</div>
